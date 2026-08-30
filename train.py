@@ -35,7 +35,7 @@ def main():
     parser.add_argument("--out_dir", type=str, default="out")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
     # --- WandB 设置 ---
-    parser.add_argument("--wandb_project", type=str, default="cs336-my-pretraining")
+    parser.add_argument("--wandb_project", type=str, default="cs336-my-pretraining-2G训练集")
     parser.add_argument("--run_name", type=str, default=None, help="WandB 实验名称")
     # --- 实验/消融 (Ablation) 开关 ---
     parser.add_argument("--no_rms_norm", action="store_true", help="禁用RMSNorm") #action="store_true"的意思是默认是False，但是如果有输入就是True

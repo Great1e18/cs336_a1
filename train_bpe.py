@@ -2,6 +2,7 @@ import os
 import regex as re
 from collections import defaultdict, Counter
 import json
+import heapq
 def train_bpe(input_path:str|os.PathLike,vocab_size:int,special_tokens:list[str]):
     vocab={i:bytes([i]) for i in range(256)} #初始化词表
     num_merges=vocab_size-256-len(special_tokens) #计算要新加入多少tokens
@@ -22,12 +23,22 @@ def train_bpe(input_path:str|os.PathLike,vocab_size:int,special_tokens:list[str]
     ##做预分词
     gpt2_pat = re.compile(r"""'(?:[sdmt]|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+""")
     #这个gpt2_pat是一种预分词机制，先存下来，后面用
-    raw_counts=Counter() #Counter是一个可计数的字典，需要from collections import Counter
+    # 优化后的预分词与计数代码
+    raw_counts = Counter()
+    word_cache = {}  # 缓存已经拆分过的单词，极大减少重复计算
+
     for segment in train_segments:
-        words=gpt2_pat.findall(segment)
-        for word in words: #只在预分词好的基础上去划分token
-            ###注意这个tuple的()要把整个bytes([b]) for b in word.encode("utf-8")都括起来
-            raw_counts[tuple(bytes([b]) for b in word.encode("utf-8"))]+=1 #注意字典的key需要是不可变的，所以用tuple
+        words = gpt2_pat.findall(segment)
+        for word in words:
+            if word not in word_cache:
+                # 1. 直接 encode 成 UTF-8 bytes
+                b_word = word.encode("utf-8")
+                # 2. 利用切片 b_word[i:i+1] 直接拿到单字节 bytes，省去 bytes([b]) 的构造开销
+                # 3. 存入缓存
+                word_cache[word] = tuple(b_word[i:i+1] for i in range(len(b_word)))
+            
+            # 直接使用缓存好的 tuple key 进行计数
+            raw_counts[word_cache[word]] += 1
             #注意for b in word.encode("utf-8")中：比如word是“你好”，那word.encode("utf-8")是b'\xe4\xbd\xa0\xe5\xa5\xbd'
             #而b每次取出一个字节，所以会有6个b
     words_list=[]
@@ -45,54 +56,78 @@ def train_bpe(input_path:str|os.PathLike,vocab_size:int,special_tokens:list[str]
             pair=(word[i],word[i+1])
             stats[pair]+=freq
             indices[pair].add(idx) #标注第idx个词里面有这个pair
-    merges=[]
+    # 优先队列 (小顶堆，频率取负数)
+    pq = []
+    for pair, freq in stats.items():
+        heapq.heappush(pq, (-freq, pair))
+
+    merges = []
+
     for _ in range(num_merges):
-        if not stats: #所有对都已合并
-            break 
-        #取出出现次数最多的pair定义为best_pair，若出现次数相同则取字典序较小的
-        best_pair=None
-        max_pair=-1
-        for pair,freq in stats.items():
-            if freq>max_pair or (freq==max_pair and pair<best_pair):
-                best_pair=pair
-                max_pair=freq
-        if stats[best_pair]==0:
+        best_pair = None
+        
+        while pq:
+            neg_freq, pair = heapq.heappop(pq)
+            current_freq = -neg_freq
+            if pair in stats and current_freq == stats[pair]:
+                best_pair = pair
+                break
+                
+        if best_pair is None or stats.get(best_pair, 0) == 0:
             break
+            
         merges.append(best_pair)
-        new_token=best_pair[0]+best_pair[1]
-        relevant_indices=indices[best_pair]
+        new_token = best_pair[0] + best_pair[1]
+        
+        relevant_indices = list(indices[best_pair])
+        
+        # 清除 best_pair 的全局记录
+        del stats[best_pair]
+        del indices[best_pair]
+        
         for idx in relevant_indices:
-            word=words_list[idx]
-            freq=count_list[idx]
-            i=0 #作为下标的记录，用于扫描pair
-            while i<=len(word)-2: #这个while要在word里面找到pair
-                if word[i]==best_pair[0] and word[i+1]==best_pair[1]:
-                    #先把影响到的以前的pair删除
-                    if i>0:
-                        pre_pair=(word[i-1],word[i])
-                        stats[pre_pair]-=freq
-                        if stats[pre_pair]==0:
+            word = words_list[idx]
+            freq = count_list[idx]
+            i = 0
+            while i <= len(word) - 2:
+                if word[i] == best_pair[0] and word[i+1] == best_pair[1]:
+                    # 1. 扣除旧 pair 的影响并维护索引
+                    if i > 0:
+                        pre_pair = (word[i-1], word[i])
+                        stats[pre_pair] -= freq
+                        indices[pre_pair].discard(idx)
+                        if stats[pre_pair] <= 0:
                             del stats[pre_pair]
-                    if i<len(word)-2:
-                        next_pair=(word[i+1],word[i+2])
-                        stats[next_pair]-=freq
-                        if stats[next_pair]==0:
+                        else:
+                            heapq.heappush(pq, (-stats[pre_pair], pre_pair))
+                            
+                    if i < len(word) - 2:
+                        next_pair = (word[i+1], word[i+2])
+                        stats[next_pair] -= freq
+                        indices[next_pair].discard(idx)
+                        if stats[next_pair] <= 0:
                             del stats[next_pair]
-                    #修改单词结构
-                    word[i]=new_token
+                        else:
+                            heapq.heappush(pq, (-stats[next_pair], next_pair))
+                            
+                    # 2. 替换为新 Token
+                    word[i] = new_token
                     del word[i+1]
-                    #再把新的pair加入进去
-                    if i>0:
-                        new_pre=(word[i-1],word[i])
-                        stats[new_pre]+=freq
+                    
+                    # 3. 增加新产生的 pair 并维护索引
+                    if i > 0:
+                        new_pre = (word[i-1], word[i])
+                        stats[new_pre] += freq
                         indices[new_pre].add(idx)
-                    if i<len(word)-1:
-                        new_next=(word[i],word[i+1])
-                        stats[new_next]+=freq
+                        heapq.heappush(pq, (-stats[new_pre], new_pre))
+                        
+                    if i < len(word) - 1:
+                        new_next = (word[i], word[i+1])
+                        stats[new_next] += freq
                         indices[new_next].add(idx)
-                else: i+=1
-        if best_pair in stats: del stats[best_pair]
-        if best_pair in indices: del indices[best_pair]
+                        heapq.heappush(pq, (-stats[new_next], new_next))
+                else:
+                    i += 1
     #合并了num_merges轮之后要记录
     for pair in merges: #循环里面做了merges.append(best_pair)
         new_id=len(vocab)
@@ -116,13 +151,13 @@ def save_tokenizer_file(vocab,merges,out_dir):
             s2 = bytes(p2).decode("latin-1")
             f.write(f"{s1}||{s2}\n")
 def main():
-    input_path="data/tinystories_sample_5M.txt"
+    input_path="data/TinyStoriesV2-GPT4-train.txt"
     vocab_size=10000
     special_tokens = ["<|endoftext|>"]
     print(f"开始训练 BPE 分词器 (目标词表大小: {vocab_size})...")
     print("这可能需要几分钟，具体取决于你的 CPU 速度和倒排索引的效率。")
     vocab, merges = train_bpe(input_path, vocab_size, special_tokens)
-    out_dir="data/tinystories_sample_5M_train"
+    out_dir="data/TinyStoriesV2-GPT4-train"
     save_tokenizer_file(vocab,merges,out_dir)
 if __name__=="__main__":
     main()
