@@ -1,6 +1,6 @@
 # CS336 Assignment 1 — Building a Transformer LM（个人作业实现）
 
-> **声明：** 本项目是我（贺子祺）个人学习 **Stanford CS336《Language Models from Scratch》** 课程的 **Assignment 1（Basics: Building a Transformer LM）** 时的课程作业成果。本项目中的所有代码、注释与文档均由我本人完成，**并非课程官方答案**，也不保证与官方/其他同学的解法一致，仅供个人学习交流与复盘参考。如果你正在修这门课，请遵守课程关于 AI 工具与学术诚信的规定，独立思考完成作业。
+> **声明：** 本项目是我个人学习 **Stanford CS336《Language Models from Scratch》** 课程的 **Assignment 1（Basics: Building a Transformer LM）** 时的课程作业成果。本项目中的所有代码、注释与文档均由我本人完成，**并非课程官方答案**，也不保证与官方/其他同学的解法一致，仅供个人学习交流与复盘参考。如果你正在修这门课，请遵守课程关于 AI 工具与学术诚信的规定，独立思考完成作业。
 
 课程作业说明文档见仓库根目录的 [`cs336_assignment1_basics.pdf`](../cs336_assignment1_basics.pdf)（Stanford CS336 Spring 2026, Version 26.0.3）。
 
@@ -164,3 +164,6 @@ python train.py ... --norm_mode post                                # pre-norm �
 ---
 
 *个人学习作业，仅供交流参考，非课程官方答案。*
+=======
+<img width="3792" height="1992" alt="W B Chart 2026_8_30 13_49_58" src="https://github.com/user-attachments/assets/68f95357-5108-4f72-ac28-4d4870c711e2" />
+<img width="3792" height="1992" alt="W B Chart 2026_8_30 13_50_25" src="https://github.com/user-attachments/assets/e23c7189-7490-4a28-8249-120bbbc2833a" />
